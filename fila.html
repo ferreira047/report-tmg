@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#f4f6f3">
+  <title>Report de Fila TMG</title>
+  <link rel="stylesheet" href="app/theme.css?v=20261021a">
+  <script src="app/theme.js?v=20261021a"></script>
+  <script src="app/auth.js?v=20261031a" data-protegida></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="app/shared-file.js?v=20261117a"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background-color: var(--paper);
+      background-image: radial-gradient(var(--line) 0.7px, transparent 0.7px);
+      background-size: 18px 18px;
+      color: var(--ink);
+      font-family: "Avenir Next", Avenir, "Segoe UI", sans-serif;
+    }
+    .panel { background: var(--panel); border: 1px solid var(--line); }
+    .drop-zone { transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease; }
+    .drop-zone.is-dragging { background: var(--drop-active); border-color: var(--green); transform: translateY(-2px); }
+    .drop-zone[data-loaded] { border-style: solid; border-color: var(--green-line); }
+    .bar-track { background: var(--line-soft); }
+    .tabular { font-variant-numeric: tabular-nums; }
+    .group-donut { position: relative; display: grid; place-items: center; width: min(100%, 12rem); aspect-ratio: 1; border-radius: 50%; }
+    .group-donut-center { position: absolute; inset: 24%; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 50%; background: var(--surface); text-align: center; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0.01ms !important; }
+    }
+  </style>
+</head>
+<body class="min-h-screen antialiased" data-page="fila">
+  <div class="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-10 lg:px-8">
+    <header class="mb-8 flex flex-col gap-5 border-b border-[color:var(--line)] pb-6 sm:flex-row sm:items-end sm:justify-between">
+      <div>
+        <div class="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-[0.12em] text-[color:var(--green)]">
+          <span class="inline-block h-2 w-2 rounded-full bg-[color:var(--green-solid)]"></span>
+          Operação · informativo diário
+        </div>
+        <h1 class="text-3xl font-semibold tracking-tight text-[color:var(--ink)] sm:text-4xl">Report de Fila TMG</h1>
+        <p class="mt-2 max-w-2xl text-sm leading-6 text-[color:var(--muted)]">Aging das TSKs em backlog por ANF, tipos de falha e lista de TSKs paradas, a partir das planilhas do dia.</p>
+      </div>
+      <div class="flex flex-col gap-2 self-start sm:items-stretch sm:self-auto">
+        <div class="flex items-center gap-2">
+          <div class="flex flex-1 items-center gap-2 rounded-sm border border-[color:var(--line)] bg-[color:var(--surface)] px-3 py-2 text-xs font-medium text-[color:var(--muted)]">
+            <span aria-hidden="true" class="text-[color:var(--green)]">●</span>
+            Processamento local no navegador
+          </div>
+          <button id="theme-toggle" type="button" class="theme-toggle inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-sm border border-[color:var(--line)] bg-[color:var(--surface)] text-[color:var(--ink-3)] transition hover:bg-[color:var(--green-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--green)]" aria-label="Ativar tema escuro" title="Ativar tema escuro">
+            <svg aria-hidden="true" class="icon-moon h-4 w-4" viewBox="0 0 20 20" fill="none"><path d="M16.5 12.2A6.5 6.5 0 017.8 3.5a6.5 6.5 0 108.7 8.7z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+            <svg aria-hidden="true" class="icon-sun h-4 w-4" viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="3.2" stroke="currentColor" stroke-width="1.5"/><path d="M10 2.5v1.8M10 15.7v1.8M2.5 10h1.8M15.7 10h1.8M4.7 4.7l1.3 1.3M14 14l1.3 1.3M4.7 15.3 6 14M14 6l1.3-1.3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          </button>
+          <button id="logout-button" type="button" class="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-sm border border-[color:var(--line)] bg-[color:var(--surface)] text-[color:var(--ink-3)] transition hover:bg-[color:var(--green-soft)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--green)]" aria-label="Sair" title="Sair">
+            <svg aria-hidden="true" class="h-4 w-4" viewBox="0 0 20 20" fill="none"><path d="M8 3.5H5A1.5 1.5 0 003.5 5v10A1.5 1.5 0 005 16.5h3M12.5 13.5L16 10l-3.5-3.5M16 10H8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+        <a href="index.html" title="Volta para a Análise Diária de Técnicos com a mesma planilha" class="inline-flex items-center justify-center gap-2 rounded-sm border border-[color:var(--green)] bg-[color:var(--surface)] px-3 py-2 text-xs font-semibold text-[color:var(--green)] transition hover:bg-[color:var(--green-soft)] focus:outline focus:outline-2 focus:outline-offset-2 focus:outline-[color:var(--green)]">
+          <svg aria-hidden="true" class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="none"><path d="M13 5l-5 5 5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Análise de técnicos
+        </a>
+        <a href="backlog.html" title="Abre o Report Backlog com as planilhas já importadas aqui" class="inline-flex items-center justify-center gap-2 rounded-sm border border-[color:var(--green)] bg-[color:var(--surface)] px-3 py-2 text-xs font-semibold text-[color:var(--green)] transition hover:bg-[color:var(--green-soft)] focus:outline focus:outline-2 focus:outline-offset-2 focus:outline-[color:var(--green)]">
+          Report Backlog TMG
+          <svg aria-hidden="true" class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="none"><path d="M7 5l5 5-5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </a>
+      </div>
+    </header>
+
+    <main>
+      <section aria-labelledby="upload-title" class="panel mb-7 rounded-md p-5 sm:p-6">
+        <div class="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 id="upload-title" class="text-lg font-semibold">Importar planilhas</h2>
+            <p class="mt-1 text-sm text-[color:var(--muted)]">Anexe as extrações do TOA ONLINE (TSKs agendadas) e NÃO AGENDADAS. A análise soma as TSKs das duas; com só uma anexada, mostra apenas ela.</p>
+          </div>
+          <button id="clear-button" type="button" class="hidden items-center gap-2 self-start rounded-sm border border-[color:var(--line-strong)] bg-[color:var(--surface)] px-4 py-2.5 text-sm font-semibold text-[color:var(--ink-3)] hover:bg-[color:var(--paper)] sm:self-auto">
+            <svg aria-hidden="true" class="h-4 w-4" viewBox="0 0 20 20" fill="none"><path d="M4 5h12M8 5V3.5h4V5m-6.5 0 .7 11h7.6l.7-11M8.5 8v5m3-5v5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Limpar
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <div>
+            <p class="mb-2 text-xs font-bold uppercase tracking-[0.1em] text-[color:var(--green)]">Online</p>
+            <input id="file-input-online" class="sr-only" type="file" accept=".xlsx,.xls,.csv" aria-label="Planilha ONLINE">
+            <div id="drop-zone-online" role="button" tabindex="0" aria-label="Planilha ONLINE: arraste para esta área ou pressione Enter para escolher um arquivo" class="drop-zone cursor-pointer rounded-sm border border-dashed border-[color:var(--line-dashed)] bg-[color:var(--drop)] px-5 py-7 text-center hover:border-[color:var(--green)] hover:bg-[color:var(--drop-hover)]">
+              <div class="mx-auto flex max-w-xl flex-col items-center">
+                <span class="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-[color:var(--green-soft)] text-[color:var(--green)]">
+                  <svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none"><path d="M12 16V4m0 0L8 8m4-4 4 4M5 14v4a2 2 0 002 2h10a2 2 0 002-2v-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </span>
+                <p class="text-sm font-semibold text-[color:var(--ink-2)]">Arraste a planilha ONLINE aqui</p>
+                <p class="mt-1 text-xs text-[color:var(--muted)]">ou clique para escolher · .xlsx, .xls e .csv</p>
+              </div>
+            </div>
+            <div id="file-meta-online" class="mt-3 hidden break-all text-xs text-[color:var(--muted)]"></div>
+            <div id="sheet-picker-wrap-online" class="mt-3 hidden">
+              <label for="sheet-picker-online" class="mb-1.5 block text-xs font-semibold text-[color:var(--ink-3)]">Aba para análise</label>
+              <select id="sheet-picker-online" class="w-full rounded-sm border border-[color:var(--line-strong)] bg-[color:var(--surface)] px-3 py-2.5 text-sm text-[color:var(--ink)] focus:border-[color:var(--green)] focus:outline-none focus:ring-2 focus:ring-[color:var(--ring)]"></select>
+            </div>
+          </div>
+
+          <div>
+            <p class="mb-2 text-xs font-bold uppercase tracking-[0.1em] text-[color:var(--orange)]">Não agendadas</p>
+            <input id="file-input-unscheduled" class="sr-only" type="file" accept=".xlsx,.xls,.csv" aria-label="Planilha NÃO AGENDADAS">
+            <div id="drop-zone-unscheduled" role="button" tabindex="0" aria-label="Planilha NÃO AGENDADAS: arraste para esta área ou pressione Enter para escolher um arquivo" class="drop-zone cursor-pointer rounded-sm border border-dashed border-[color:var(--line-dashed)] bg-[color:var(--drop)] px-5 py-7 text-center hover:border-[color:var(--green)] hover:bg-[color:var(--drop-hover)]">
+              <div class="mx-auto flex max-w-xl flex-col items-center">
+                <span class="mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-[color:var(--orange-soft)] text-[color:var(--orange)]">
+                  <svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none"><path d="M12 16V4m0 0L8 8m4-4 4 4M5 14v4a2 2 0 002 2h10a2 2 0 002-2v-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </span>
+                <p class="text-sm font-semibold text-[color:var(--ink-2)]">Arraste a planilha NÃO AGENDADAS aqui</p>
+                <p class="mt-1 text-xs text-[color:var(--muted)]">ou clique para escolher · .xlsx, .xls e .csv</p>
+              </div>
+            </div>
+            <div id="file-meta-unscheduled" class="mt-3 hidden break-all text-xs text-[color:var(--muted)]"></div>
+            <div id="sheet-picker-wrap-unscheduled" class="mt-3 hidden">
+              <label for="sheet-picker-unscheduled" class="mb-1.5 block text-xs font-semibold text-[color:var(--ink-3)]">Aba para análise</label>
+              <select id="sheet-picker-unscheduled" class="w-full rounded-sm border border-[color:var(--line-strong)] bg-[color:var(--surface)] px-3 py-2.5 text-sm text-[color:var(--ink)] focus:border-[color:var(--green)] focus:outline-none focus:ring-2 focus:ring-[color:var(--ring)]"></select>
+            </div>
+          </div>
+        </div>
+        <div id="feedback" role="status" aria-live="polite" class="mt-4 hidden rounded-sm border px-4 py-3 text-sm"></div>
+      </section>
+
+      <section id="results" class="hidden" aria-live="polite">
+        <section id="aging-section" class="panel mb-7 overflow-hidden rounded-md" aria-labelledby="aging-title">
+          <div class="px-5 pb-3 pt-5 sm:px-6">
+            <div>
+              <h3 id="aging-title" class="font-semibold">Aging das TSKs em backlog</h3>
+              <p class="mt-1 text-xs text-[color:var(--muted)]">Tempo desde a Criação do NTT (coluna AS) até agora, nas TSKs do backlog (agendadas em Iniciado ou Não iniciado + não agendadas), por ANF (pelo código do CM, coluna AK).</p>
+              <div role="group" aria-label="Grupo das TSKs" class="mt-3 inline-flex rounded-sm border border-[color:var(--line-strong)] p-0.5 text-xs font-semibold">
+                <button type="button" data-aging-group="all" aria-pressed="true" class="rounded-sm px-3 py-1.5 text-xs font-semibold text-[color:var(--ink-3)] transition hover:bg-[color:var(--paper)] aria-pressed:bg-[color:var(--green-solid)] aria-pressed:text-white focus:outline focus:outline-2 focus:outline-offset-2 focus:outline-[color:var(--green)]">Todas</button>
+                <button type="button" data-aging-group="technician" aria-pressed="false" class="rounded-sm px-3 py-1.5 text-xs font-semibold text-[color:var(--ink-3)] transition hover:bg-[color:var(--paper)] aria-pressed:bg-[color:var(--green-solid)] aria-pressed:text-white focus:outline focus:outline-2 focus:outline-offset-2 focus:outline-[color:var(--green)]">Fila técnica</button>
+                <button type="button" data-aging-group="commandCenter" aria-pressed="false" class="rounded-sm px-3 py-1.5 text-xs font-semibold text-[color:var(--ink-3)] transition hover:bg-[color:var(--paper)] aria-pressed:bg-[color:var(--green-solid)] aria-pressed:text-white focus:outline focus:outline-2 focus:outline-offset-2 focus:outline-[color:var(--green)]">Centralizado</button>
+              </div>
+            </div>
+            <div class="mt-3 flex flex-wrap items-center gap-2">
+            <button id="aging-stale-only-button" type="button" aria-pressed="false" title="Mostra na lista só as TSKs paradas há mais de 1 dia" class="inline-flex items-center justify-center gap-2 rounded-sm border border-[color:var(--green)] px-3 py-2 text-xs font-semibold text-[color:var(--green)] transition hover:bg-[color:var(--green-soft)] aria-pressed:border-[color:var(--green-solid)] aria-pressed:bg-[color:var(--green-solid)] aria-pressed:text-white">
+              Acima de 1 dia
+            </button>
+              <div role="group" aria-label="Prioridade (pode escolher mais de uma)" title="Prioridade: clique para ligar ou desligar; com nenhuma ligada, valem todas" class="inline-flex rounded-sm border border-[color:var(--line-strong)] p-0.5 text-xs font-semibold">
+                <button type="button" data-aging-priority="P1" aria-pressed="false" class="rounded-sm px-3 py-1.5 text-xs font-semibold text-[color:var(--ink-3)] transition hover:bg-[color:var(--paper)] aria-pressed:bg-[color:var(--green-solid)] aria-pressed:text-white focus:outline focus:outline-2 focus:outline-offset-2 focus:outline-[color:var(--green)]">P1</button>
+                <button type="button" data-aging-priority="P2" aria-pressed="false" class="rounded-sm px-3 py-1.5 text-xs font-semibold text-[color:var(--ink-3)] transition hover:bg-[color:var(--paper)] aria-pressed:bg-[color:var(--green-solid)] aria-pressed:text-white focus:outline focus:outline-2 focus:outline-offset-2 focus:outline-[color:var(--green)]">P2</button>
+                <button type="button" data-aging-priority="P3" aria-pressed="false" class="rounded-sm px-3 py-1.5 text-xs font-semibold text-[color:var(--ink-3)] transition hover:bg-[color:var(--paper)] aria-pressed:bg-[color:var(--green-solid)] aria-pressed:text-white focus:outline focus:outline-2 focus:outline-offset-2 focus:outline-[color:var(--green)]">P3</button>
+                <button type="button" data-aging-priority="P4" aria-pressed="false" class="rounded-sm px-3 py-1.5 text-xs font-semibold text-[color:var(--ink-3)] transition hover:bg-[color:var(--paper)] aria-pressed:bg-[color:var(--green-solid)] aria-pressed:text-white focus:outline focus:outline-2 focus:outline-offset-2 focus:outline-[color:var(--green)]">P4</button>
+                <button type="button" data-aging-priority="P5" aria-pressed="false" class="rounded-sm px-3 py-1.5 text-xs font-semibold text-[color:var(--ink-3)] transition hover:bg-[color:var(--paper)] aria-pressed:bg-[color:var(--green-solid)] aria-pressed:text-white focus:outline focus:outline-2 focus:outline-offset-2 focus:outline-[color:var(--green)]">P5</button>
+                <button type="button" data-aging-priority="Sem prioridade" aria-pressed="false" class="rounded-sm px-3 py-1.5 text-xs font-semibold text-[color:var(--ink-3)] transition hover:bg-[color:var(--paper)] aria-pressed:bg-[color:var(--green-solid)] aria-pressed:text-white focus:outline focus:outline-2 focus:outline-offset-2 focus:outline-[color:var(--green)]">Sem prior.</button>
+              </div>
+            <button id="aging-failures-button" type="button" aria-pressed="false" aria-controls="aging-failures-panel" title="Mostra a contagem das TSKs da lista por tipo de falha (a mesma aba Falhas do Exportar aging)" class="inline-flex items-center justify-center gap-2 rounded-sm border border-[color:var(--green)] px-3 py-2 text-xs font-semibold text-[color:var(--green)] transition hover:bg-[color:var(--green-soft)] aria-pressed:border-[color:var(--green-solid)] aria-pressed:bg-[color:var(--green-solid)] aria-pressed:text-white">
+              Falhas
+            </button>
+            <button id="export-aging-button" type="button" title="Baixa uma planilha Excel com o aging por ANF e a lista exibida (todo o backlog ou só as paradas há mais de 1 dia)" class="inline-flex items-center justify-center gap-2 rounded-sm border border-[color:var(--green)] px-3 py-2 text-xs font-semibold text-[color:var(--green)] transition hover:bg-[color:var(--green-soft)]">
+              Exportar aging
+            </button>
+            </div>
+          </div>
+          <div class="px-5 pb-4 sm:px-6">
+            <p class="text-sm text-[color:var(--ink-3)]"><span id="aging-stale-count" class="tabular text-2xl font-semibold text-[color:var(--red)]">0</span> <span id="aging-summary">TSKs paradas há mais de 1 dia.</span></p>
+            <p id="aging-no-date" class="mt-1 hidden text-xs text-[color:var(--muted)]"></p>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full min-w-[560px] text-left text-sm">
+              <thead id="aging-pivot-head" class="bg-[color:var(--sunken)] text-[11px] uppercase tracking-wide text-[color:var(--muted)]"></thead>
+              <tbody id="aging-pivot-rows" class="divide-y divide-[color:var(--line-soft)]"></tbody>
+              <tfoot id="aging-pivot-foot" class="border-t border-[color:var(--line)] bg-[color:var(--sunken)] font-semibold"></tfoot>
+            </table>
+          </div>
+          <div id="aging-failures-panel" class="hidden border-t border-[color:var(--line)]">
+            <div class="flex flex-wrap items-end justify-between gap-3 px-5 pb-3 pt-5 sm:px-6">
+              <div>
+                <h4 class="text-sm font-semibold">Falhas</h4>
+                <p id="aging-failures-description" class="mt-1 text-xs text-[color:var(--muted)]">TSKs da lista por tipo de falha (coluna Tipo da Falha), da maior contagem para a menor.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <button id="export-aging-failures-button" type="button" title="Baixa uma planilha Excel com a dinâmica por tipo de falha e as TSKs da lista" class="inline-flex items-center justify-center gap-2 rounded-sm border border-[color:var(--green)] px-3 py-2 text-xs font-semibold text-[color:var(--green)] transition hover:bg-[color:var(--green-soft)]">
+                  Exportar falhas
+                </button>
+                <button id="copy-aging-failures-button" type="button" title="Copia o quadro de falhas (todas as linhas) como imagem para a área de transferência" class="inline-flex items-center justify-center gap-2 rounded-sm bg-[color:var(--green-solid)] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[color:var(--green-solid-hover)]">
+                  Copiar parcial
+                </button>
+              </div>
+            </div>
+            <div class="max-h-[480px] overflow-y-auto overflow-x-hidden">
+              <table class="w-full table-fixed text-left text-sm">
+                <thead class="sticky top-0 z-10 bg-[color:var(--sunken)] text-[11px] uppercase tracking-wide text-[color:var(--muted)]">
+                  <tr>
+                    <th scope="col" class="w-[38%] px-3 py-2.5 font-semibold sm:pl-5">Falhas</th>
+                    <th scope="col" class="px-3 py-2.5 font-semibold"><span class="sr-only">Proporção</span></th>
+                    <th scope="col" class="w-[22%] px-3 py-2.5 text-right font-semibold sm:pr-5">Contagem de Número</th>
+                  </tr>
+                </thead>
+                <tbody id="aging-failures-rows" class="divide-y divide-[color:var(--line-soft)]"></tbody>
+                <tfoot id="aging-failures-foot" class="border-t border-[color:var(--line)] bg-[color:var(--sunken)] font-semibold"></tfoot>
+              </table>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-end justify-between gap-3 border-t border-[color:var(--line)] px-5 pb-3 pt-5 sm:px-6">
+            <div>
+              <h4 id="aging-list-title" class="text-sm font-semibold">Todo o backlog</h4>
+              <p id="aging-stale-description" class="mt-1 text-xs text-[color:var(--muted)]">Da mais antiga para a mais recente.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-3">
+              <label class="flex items-center gap-2 text-xs font-semibold text-[color:var(--muted)]">
+                ANF
+                <select id="aging-anf-filter" class="rounded-sm border border-[color:var(--line-strong)] bg-[color:var(--surface)] px-3 py-2 text-sm font-normal text-[color:var(--ink)] focus:border-[color:var(--green)] focus:outline-none focus:ring-2 focus:ring-[color:var(--ring)]">
+                  <option value="">Todas as ANFs</option>
+                </select>
+              </label>
+              <label class="flex items-center gap-2 text-xs font-semibold text-[color:var(--muted)]">
+                Ordenar
+                <select id="aging-sort" class="rounded-sm border border-[color:var(--line-strong)] bg-[color:var(--surface)] px-3 py-2 text-sm font-normal text-[color:var(--ink)] focus:border-[color:var(--green)] focus:outline-none focus:ring-2 focus:ring-[color:var(--ring)]">
+                  <option value="days">Mais antiga primeiro</option>
+                  <option value="cm">Por CM (A–Z)</option>
+                  <option value="failure">Por tipo de falha</option>
+                </select>
+              </label>
+            </div>
+          </div>
+          <div class="max-h-[480px] overflow-y-auto overflow-x-hidden">
+            <table class="w-full table-fixed text-left text-sm">
+              <thead class="sticky top-0 z-10 bg-[color:var(--sunken)] text-[11px] uppercase tracking-wide text-[color:var(--muted)]">
+                <tr>
+                  <th scope="col" class="w-[13%] px-3 py-2.5 font-semibold sm:pl-5">TSK</th>
+                  <th scope="col" class="w-[11%] px-3 py-2.5 font-semibold">NE ID</th>
+                  <th scope="col" class="w-[6%] px-3 py-2.5 font-semibold">ANF</th>
+                  <th scope="col" class="w-[15%] px-3 py-2.5 font-semibold">Bucket</th>
+                  <th scope="col" class="w-[12%] px-3 py-2.5 font-semibold" title="Coluna Tipo da Falha (Sistema Irradiante aparece como VSWR)">Tipo de falha</th>
+                  <th scope="col" class="hidden w-[8%] px-3 py-2.5 font-semibold lg:table-cell">Status</th>
+                  <th scope="col" class="w-[6%] px-3 py-2.5 font-semibold">Prior.</th>
+                  <th scope="col" class="hidden w-[6%] px-3 py-2.5 font-semibold lg:table-cell">Planilha</th>
+                  <th scope="col" class="hidden w-[9%] px-3 py-2.5 font-semibold md:table-cell" title="Criação do NTT (coluna AS)">Criação NTT</th>
+                  <th scope="col" class="w-[7%] px-3 py-2.5 text-right font-semibold" title="Tempo parada desde a Criação do NTT">Parada</th>
+                  <th scope="col" class="w-[7%] px-3 py-2.5 font-semibold sm:pr-5">Aging</th>
+                </tr>
+              </thead>
+              <tbody id="aging-stale-rows" class="divide-y divide-[color:var(--line-soft)]"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <div class="border-t border-[color:var(--line)] pt-5">
+          <p class="text-xs text-[color:var(--muted)]">O arquivo permanece no seu dispositivo; nada é enviado a um servidor.</p>
+        </div>
+      </section>
+    </main>
+    <footer class="pt-8 text-center text-[11px] text-[color:var(--faint)]">Report de fila TMG <span aria-hidden="true">·</span> leitura e processamento locais</footer>
+  </div>
+
+  <script src="app/main.js?v=20261128a"></script>
+</body>
+</html>
