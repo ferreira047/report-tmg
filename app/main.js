@@ -43,6 +43,8 @@ const BACKLOG_SCHEDULED_STATUSES = ["Iniciado", "Iniciada", "Não iniciado"];
 // Entrantes: mesmas regras do backlog, mas com as agendadas em qualquer estado (coluna E),
 // e só as TSKs com a Criação do NTT (coluna AS, "dd/mm/aaaa hh:mm:ss") na data de hoje.
 const COLUMN_NTT_CREATED = "AS";
+// Tipo da falha (quadro "Falhas" do Report de fila).
+const COLUMN_FAILURE_TYPE = "EB";
 // Coluna Data: a ONLINE (agendadas) tem data nas atividades; a NÃO AGENDADAS vem com "-".
 // É por ela que a planilha anexada no campo errado é recusada.
 const COLUMN_DATE = "T";
@@ -420,7 +422,8 @@ function analyzeSelectedSheet() {
     const headerIndex = (name) => (rows[0] || []).findIndex((cell) => normalizeText(cell) === normalizeText(name));
     const neIdIndex = headerIndex("NE ID");
     const endIdIndex = headerIndex("END_ID");
-    const failureTypeIndex = headerIndex("Tipo da Falha");
+    // Tipo de falha: coluna EB da extração (quadro Falhas, lista e exportações).
+    const failureTypeIndex = columnIndex(COLUMN_FAILURE_TYPE);
     const neTypeIndex = headerIndex("Tipo de NE");
     if (isScheduledSheet(rows) === !scheduled) {
       const other = Object.values(SOURCES).find((source) => source.scheduled !== scheduled);
@@ -2122,7 +2125,9 @@ for (const [buttonId, status] of [
   ["completed-view-button", STATUS_VALUES.completed],
   ["pending-view-button", STATUS_VALUES.pending]
 ]) {
-  document.getElementById(buttonId).addEventListener("click", () => {
+  // Só existem na página do Backlog; no Report de fila, sem o ?. o script parava aqui e os
+  // botões do aging (Falhas, Sem 2G, Copiar report...) ficavam sem ação.
+  document.getElementById(buttonId)?.addEventListener("click", () => {
     if (!currentAnalysis) return;
     bucketViewStatus = status;
     technicianQueueOnly = false;
