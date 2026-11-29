@@ -115,6 +115,60 @@ let agingStaleOnly = false;
 let currentAgingPriorities = new Set();
 // Ordenação da lista do aging: "days" (mais antiga primeiro), "cm" (CM A–Z) ou "failure" (por tipo de falha).
 let currentAgingSort = "days";
+// Botão "Sem 2G" do aging: tira as TSKs de 2G. Vale a coluna "Tipo de NE" da planilha; nas TSKs
+// sem tipo, usa a base do Genesis (extração do Painel Online). Tecnologia = 1º caractere da coluna
+// "tecnologia" + "G". Um site conta como 2G quando tem qualquer caso 2G no Genesis;
+// a regra de qual TSK sai está em isGenesis2G.
+const GENESIS_BASE_KEY = "reportFilaTec.genesis";
+let agingHide2G = false;
+let genesisBase = null; // { fileName, sites2G: Set, siteCount }
+
+function genesisSiteKey(value) {
+  return String(value ?? "").trim().toUpperCase().replace(/\s+/g, "");
+}
+
+async function readGenesisBase(file) {
+  const workbook = /\.csv$/i.test(file.name)
+    ? XLSX.read(new TextDecoder("utf-8").decode(await file.arrayBuffer()), { type: "string", raw: true })
+    : XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: false });
+  for (const sheetName of workbook.SheetNames) {
+    const rows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, defval: "", raw: true, blankrows: false });
+    const headerIndex = rows.slice(0, 30).findIndex((row) => row.some((cell) => normalizeText(cell) === "horario"));
+    if (headerIndex < 0) continue;
+    const header = rows[headerIndex].map(normalizeText);
+    const siteIndex = header.indexOf("site");
+    const techIndex = header.indexOf("tecnologia");
+    if (siteIndex < 0 || techIndex < 0) continue;
+    const techsBySite = new Map();
+    for (const row of rows.slice(headerIndex + 1)) {
+      const site = genesisSiteKey(row[siteIndex]);
+      const first = String(row[techIndex] ?? "").trim().charAt(0).toUpperCase();
+      if (!site || !first) continue;
+      if (!techsBySite.has(site)) techsBySite.set(site, new Set());
+      techsBySite.get(site).add(`${first}G`);
+    }
+    const sites2G = new Set([...techsBySite].filter(([, techs]) => techs.has("2G")).map(([site]) => site));
+    return { fileName: file.name, sites2G, siteCount: techsBySite.size };
+  }
+  throw new Error('Não achei as colunas "horario", "site" e "tecnologia". Anexe a extração do Painel Online do Genesis.');
+}
+
+// Coluna "Tipo de NE" da planilha de atividades: tipos que contam como 2G.
+// (BTS = 2G; BSC = controladora 2G; M-MGW = central de voz 2G.)
+const NE_TYPES_2G = new Set(["BTS", "BSC", "M-MGW"]);
+
+// Só a TSK do 2G sai; as de 3G/4G/5G do mesmo END_ID continuam.
+// 1. Com "Tipo de NE" preenchido, vale ele;
+// 2. sem ele, NE ID com prefixo de tecnologia vale pelo prefixo: "4G-STFS01" fica, "2G-…" sai;
+// 3. NE ID sem prefixo ("STFS01") sai quando o site tem caso 2G no Genesis.
+function isGenesis2G(ticket) {
+  if (ticket.neType) return NE_TYPES_2G.has(ticket.neType.toUpperCase());
+  if (!genesisBase) return false;
+  const key = genesisSiteKey(ticket.site);
+  const prefix = key.match(/^([2-5])G[-_]/);
+  if (prefix) return prefix[1] === "2";
+  return genesisBase.sites2G.has(key);
+}
 const AGING_NO_FAILURE = "Sem tipo";
 const agingFailureOf = (ticket) => ticket.failureType || AGING_NO_FAILURE;
 // Nomes do report para os tipos da coluna "Tipo da Falha" (chave normalizada → nome exibido).
@@ -367,6 +421,7 @@ function analyzeSelectedSheet() {
     const neIdIndex = headerIndex("NE ID");
     const endIdIndex = headerIndex("END_ID");
     const failureTypeIndex = headerIndex("Tipo da Falha");
+    const neTypeIndex = headerIndex("Tipo de NE");
     if (isScheduledSheet(rows) === !scheduled) {
       const other = Object.values(SOURCES).find((source) => source.scheduled !== scheduled);
       const fileName = slot.fileName;
@@ -421,6 +476,7 @@ function analyzeSelectedSheet() {
         priority: String(row[priorityIndex] ?? "").trim(),
         createdAt: String(row[nttCreatedIndex] ?? "").trim(),
         site: String(row[neIdIndex] ?? "").trim() || String(row[endIdIndex] ?? "").trim(),
+        neType: neTypeIndex >= 0 ? String(row[neTypeIndex] ?? "").trim() : "",
         failureType: failureTypeIndex >= 0 ? failureTypeName(row[failureTypeIndex]) : ""
       });
     }
@@ -1436,11 +1492,128 @@ function formatStaleTime(days) {
   return hours >= 24 ? `${Math.floor(hours / 24)}d ${hours % 24}h` : `${hours}h`;
 }
 
+// Desenha o quadro de aging (visão, filtros e ANFs da tela) num canvas, para colar no report.
+function renderBacklogAgingImage(analysis) {
+  const colors = readThemeColors(["surface", "sunken", "line", "line-soft", "ink", "ink-3", "ink-4", "muted", "faint", "amber", "orange", "red"]);
+  const toneColors = { "<1d": colors["ink-3"], "Entre 1d e 3d": colors["ink-3"], "Entre 3d e 5d": colors.amber, "Entre 5d e 10d": colors.orange, ">10d": colors.red };
+  const font = getComputedStyle(document.body).fontFamily;
+  const aging = buildBacklogAging(analysis);
+  const columns = agingColumns();
+  const rows = [...aging.rows.map(([anf, counts]) => ({ anf, counts })), { anf: "Total", counts: aging.total, isTotal: true }];
+  const fmt = (value) => value.toLocaleString("pt-BR");
+  const view = { all: "Todas", technician: "Fila técnica", commandCenter: "Centralizado" }[currentAgingGroup];
+  const filters = [view];
+  if (currentAgingAnfs.size) filters.push(`ANF ${[...currentAgingAnfs].sort((left, right) => BACKLOG_ANF_ORDER.indexOf(left) - BACKLOG_ANF_ORDER.indexOf(right)).join(", ")}`);
+  if (agingStaleOnly) filters.push("Acima de 1 dia");
+  if (agingHide2G) filters.push("Sem 2G");
+  if (currentAgingPriorities.size) filters.push(BACKLOG_PRIORITIES.filter((priority) => currentAgingPriorities.has(priority)).join(", "));
+  const percent = aging.tickets.length ? Math.round((aging.stale.length / aging.tickets.length) * 100) : 0;
+
+  const labelWidth = 150;
+  const valueWidth = 104;
+  const width = labelWidth + (columns.length + 1) * valueWidth + 22;
+  const headerHeight = 124;
+  const columnHeaderHeight = 34;
+  const rowHeight = 34;
+  const height = headerHeight + columnHeaderHeight + rows.length * rowHeight + 1;
+  const scale = Math.max(2, window.devicePixelRatio || 1);
+  const canvas = document.createElement("canvas");
+  canvas.width = width * scale;
+  canvas.height = height * scale;
+  const context = canvas.getContext("2d");
+  context.scale(scale, scale);
+  context.fillStyle = colors.surface;
+  context.fillRect(0, 0, width, height);
+
+  const now = new Date();
+  context.textBaseline = "alphabetic";
+  context.textAlign = "left";
+  context.fillStyle = colors.ink;
+  context.font = `600 17px ${font}`;
+  context.fillText(`Aging das TSKs em backlog · ${view}`, 22, 36);
+  context.fillStyle = colors.muted;
+  context.font = `12px ${font}`;
+  context.fillText(`${now.toLocaleDateString("pt-BR")} ${now.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} · ${filters.join(" · ")}`, 22, 58);
+  context.fillStyle = colors.red;
+  context.font = `600 24px ${font}`;
+  const staleText = fmt(aging.stale.length);
+  context.fillText(staleText, 22, 96);
+  const staleWidth = context.measureText(staleText).width;
+  context.fillStyle = colors["ink-3"];
+  context.font = `13px ${font}`;
+  context.fillText(`TSKs paradas há mais de 1 dia, de ${fmt(aging.tickets.length)} em backlog (${percent}%).`, 22 + staleWidth + 8, 96);
+
+  let y = headerHeight;
+  context.fillStyle = colors.sunken;
+  context.fillRect(0, y, width, columnHeaderHeight);
+  context.fillStyle = colors.muted;
+  context.font = `600 11px ${font}`;
+  context.fillText("ANF", 22, y + 22);
+  context.textAlign = "right";
+  [...columns, "Total"].forEach((label, index) => context.fillText(label.toUpperCase(), labelWidth + (index + 1) * valueWidth, y + 22));
+  y += columnHeaderHeight;
+
+  for (const row of rows) {
+    if (row.isTotal) {
+      context.fillStyle = colors.sunken;
+      context.fillRect(0, y, width, rowHeight);
+      context.fillStyle = colors.line;
+    } else {
+      context.fillStyle = colors["line-soft"];
+    }
+    context.fillRect(0, y, width, 1);
+    const baseline = y + 22;
+    context.textAlign = "left";
+    context.fillStyle = row.isTotal ? colors.ink : colors["ink-4"];
+    context.font = `${row.isTotal ? "600 " : ""}13px ${font}`;
+    context.fillText(row.anf, 22, baseline);
+    context.textAlign = "right";
+    columns.forEach((column, index) => {
+      const count = row.counts[column];
+      context.fillStyle = count ? toneColors[column] : colors.faint;
+      context.font = `${count ? "600 " : ""}13px ${font}`;
+      context.fillText(count ? fmt(count) : "–", labelWidth + (index + 1) * valueWidth, baseline);
+    });
+    context.fillStyle = colors.ink;
+    context.font = `600 13px ${font}`;
+    context.fillText(fmt(row.counts.total), labelWidth + (columns.length + 1) * valueWidth, baseline);
+    y += rowHeight;
+  }
+  context.strokeStyle = colors.line;
+  context.strokeRect(0.5, 0.5, width - 1, height - 1);
+  return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("Falha ao gerar imagem"))), "image/png"));
+}
+
+// Botão "Copiar report": a cópia é pedida já no clique, com a imagem como promessa, para o
+// navegador não perder o gesto do usuário; sem permissão, baixa o PNG.
+async function copyBacklogAgingImage() {
+  if (!currentAnalysis) return;
+  const imagePromise = renderBacklogAgingImage(currentAnalysis);
+  try {
+    if (!navigator.clipboard?.write || typeof ClipboardItem === "undefined") throw new Error("Clipboard indisponível");
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": imagePromise })]);
+    showFeedback("Report do aging copiado como imagem.", "ok");
+  } catch {
+    try {
+      downloadBlob(await imagePromise, "aging-backlog.png");
+      showFeedback("O navegador não permite copiar a imagem; o report do aging foi baixado como PNG.", "ok");
+    } catch {
+      showFeedback("Não foi possível gerar a imagem do report do aging.");
+    }
+  }
+}
+
+// Grupo e prioridades da tela (antes do "Sem 2G").
+function agingScopeTickets(analysis) {
+  return analysis.backlogTickets
+    .filter((ticket) => currentAgingGroup === "all" || ticket.group === currentAgingGroup)
+    .filter((ticket) => !currentAgingPriorities.size || currentAgingPriorities.has(agingPriorityOf(ticket)));
+}
+
 // ANF × aging do grupo escolhido, mais a lista das TSKs (todas e só as paradas há mais de 1 dia).
 function buildBacklogAging(analysis, now = new Date()) {
-  const tickets = analysis.backlogTickets
-    .filter((ticket) => currentAgingGroup === "all" || ticket.group === currentAgingGroup)
-    .filter((ticket) => !currentAgingPriorities.size || currentAgingPriorities.has(agingPriorityOf(ticket)))
+  const tickets = agingScopeTickets(analysis)
+    .filter((ticket) => !agingHide2G || !isGenesis2G(ticket))
     .map((ticket) => {
       const created = parseNttCreated(ticket.createdAt);
       const days = created ? Math.max(0, (now - created) / 86400000) : null;
@@ -1533,6 +1706,16 @@ function renderBacklogAging(analysis) {
   const listTickets = agingStaleOnly ? aging.stale : aging.sorted;
   const staleOnlyButton = document.getElementById("aging-stale-only-button");
   staleOnlyButton.setAttribute("aria-pressed", String(agingStaleOnly));
+  document.getElementById("aging-hide-2g-button")?.setAttribute("aria-pressed", String(agingHide2G));
+  const info2G = document.getElementById("aging-2g-info");
+  if (info2G) {
+    if (agingHide2G) {
+      const removed = agingScopeTickets(analysis).filter(isGenesis2G).length;
+      const genesisText = genesisBase ? `; sem tipo, base Genesis ${genesisBase.fileName}` : "";
+      info2G.textContent = `Sem 2G: ${fmt(removed)} TSKs 2G retiradas (Tipo de NE BTS, BSC ou M-MGW${genesisText}).`;
+    }
+    info2G.classList.toggle("hidden", !agingHide2G);
+  }
   for (const button of document.querySelectorAll("[data-aging-priority]")) {
     button.setAttribute("aria-pressed", String(currentAgingPriorities.has(button.dataset.agingPriority)));
   }
@@ -1815,7 +1998,7 @@ function agingExportSuffix() {
   const groupSuffix = { all: "todas", technician: "fila-tecnica", commandCenter: "centralizado" }[currentAgingGroup];
   const anfSuffix = currentAgingAnfs.size === 1 ? `-${normalizeText([...currentAgingAnfs][0]).replace(/\s+/g, "-")}`
     : currentAgingAnfs.size > 1 ? `-${currentAgingAnfs.size}-anfs` : "";
-  const listSuffix = `${agingStaleOnly ? "-mais-de-1-dia" : ""}${currentAgingPriorities.size ? `-${BACKLOG_PRIORITIES.filter((priority) => currentAgingPriorities.has(priority)).map((priority) => normalizeText(priority).replace(/\s+/g, "-")).join("-")}` : ""}`;
+  const listSuffix = `${agingStaleOnly ? "-mais-de-1-dia" : ""}${currentAgingPriorities.size ? `-${BACKLOG_PRIORITIES.filter((priority) => currentAgingPriorities.has(priority)).map((priority) => normalizeText(priority).replace(/\s+/g, "-")).join("-")}` : ""}${agingHide2G ? "-sem-2g" : ""}`;
   return `${groupSuffix}${anfSuffix}${listSuffix}-${new Date().toISOString().slice(0, 10)}`;
 }
 
@@ -1963,6 +2146,48 @@ for (const button of document.querySelectorAll("[data-aging-group]")) {
     if (currentAnalysis) renderBacklogAging(currentAnalysis);
   });
 }
+// "Sem 2G": usa a coluna "Tipo de NE"; sem ela, pede a base do Genesis (guardada para as próximas vezes).
+const genesisBaseInput = document.getElementById("aging-genesis-input");
+async function useGenesisBase(file, fromShared = false) {
+  if (!window.XLSX) {
+    showFeedback("Não foi possível carregar o leitor de planilhas. Verifique sua conexão e recarregue a página.");
+    return false;
+  }
+  try {
+    genesisBase = await readGenesisBase(file);
+    if (!fromShared) saveSharedFile(file, GENESIS_BASE_KEY);
+    return true;
+  } catch (error) {
+    genesisBase = null;
+    if (!fromShared) showFeedback(`Base do Genesis inválida. ${error.message || ""}`.trim());
+    return false;
+  }
+}
+document.getElementById("aging-hide-2g-button")?.addEventListener("click", () => {
+  if (agingHide2G) {
+    agingHide2G = false;
+  } else if (genesisBase || currentAnalysis?.backlogTickets.some((ticket) => ticket.neType)) {
+    // Com a coluna "Tipo de NE" na planilha, o Genesis só completa as TSKs sem tipo.
+    agingHide2G = true;
+  } else {
+    genesisBaseInput?.click();
+    return;
+  }
+  if (currentAnalysis) renderBacklogAging(currentAnalysis);
+});
+genesisBaseInput?.addEventListener("change", async () => {
+  const file = genesisBaseInput.files?.[0];
+  genesisBaseInput.value = "";
+  if (!file) return;
+  if (await useGenesisBase(file)) {
+    agingHide2G = true;
+    if (currentAnalysis) renderBacklogAging(currentAnalysis);
+  }
+});
+if (genesisBaseInput) {
+  const storedGenesis = loadSharedFile(GENESIS_BASE_KEY);
+  if (storedGenesis) useGenesisBase(storedGenesis, true);
+}
 document.getElementById("aging-stale-only-button")?.addEventListener("click", () => {
   agingStaleOnly = !agingStaleOnly;
   if (currentAnalysis) renderBacklogAging(currentAnalysis);
@@ -2024,6 +2249,7 @@ agingPivotRows?.addEventListener("keydown", (event) => {
 document.getElementById("export-aging-button")?.addEventListener("click", exportBacklogAging);
 document.getElementById("export-aging-failures-button")?.addEventListener("click", exportAgingFailures);
 document.getElementById("copy-aging-failures-button")?.addEventListener("click", copyAgingFailuresImage);
+document.getElementById("copy-aging-report-button")?.addEventListener("click", copyBacklogAgingImage);
 document.getElementById("copy-summary-button")?.addEventListener("click", copyBacklogSummary);
 // Consulta já ao abrir: o pedido de acesso à rede local aparece agora, e não no meio da cópia.
 if (!IS_FILA_PAGE) fetchGenesisNeDownCount();
