@@ -2185,8 +2185,9 @@ genesisBaseInput?.addEventListener("change", async () => {
   }
 });
 if (genesisBaseInput) {
-  const storedGenesis = loadSharedFile(GENESIS_BASE_KEY);
-  if (storedGenesis) useGenesisBase(storedGenesis, true);
+  loadSharedFile(GENESIS_BASE_KEY).then((storedGenesis) => {
+    if (storedGenesis && !genesisBase) useGenesisBase(storedGenesis, true);
+  });
 }
 document.getElementById("aging-stale-only-button")?.addEventListener("click", () => {
   agingStaleOnly = !agingStaleOnly;
@@ -2258,6 +2259,8 @@ document.getElementById("export-technicians-button")?.addEventListener("click", 
 clearButton.addEventListener("click", () => clearAnalysis());
 // Planilhas guardadas na sessão: a ONLINE pode vir da Análise de técnicos.
 for (const slot of Object.values(slots)) {
-  const storedFile = loadSharedFile(SOURCES[slot.key].storageKey);
-  if (storedFile) loadFile(slot, storedFile, true);
+  // Assíncrono (IndexedDB): se o usuário já anexou outra planilha nesse meio-tempo, ela vale.
+  loadSharedFile(SOURCES[slot.key].storageKey).then((storedFile) => {
+    if (storedFile && !slot.workbook && !slot.fileName) loadFile(slot, storedFile, true);
+  });
 }

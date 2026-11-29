@@ -26,7 +26,7 @@ O script pede a senha no terminal e regrava `app/cadastro.enc.js`.
 
 ## Report Backlog
 
-O botão **Report Backlog** (abaixo de "Processamento local no navegador") abre o `backlog.html` já com a planilha importada na Análise, na aba `Page 1`. O link **Análise de técnicos** faz o caminho de volta. A planilha fica guardada na sessão da aba do navegador (`app/shared-file.js`, sessionStorage): vale enquanto a aba estiver aberta e some ao clicar em **Limpar** em qualquer uma das páginas.
+O botão **Report Backlog** (abaixo de "Processamento local no navegador") abre o `backlog.html` já com a planilha importada na Análise, na aba `Page 1`. O link **Análise de técnicos** faz o caminho de volta. A planilha fica guardada para a aba do navegador (`app/shared-file.js`, no IndexedDB, sem o limite de ~5 MB do sessionStorage que as extrações grandes estouravam): vale para aquela aba, some ao clicar em **Limpar** em qualquer uma das páginas e é apagada sozinha depois de 24 h.
 
 ## Report de fila (`fila.html`)
 

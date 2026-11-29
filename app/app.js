@@ -1666,5 +1666,6 @@ bindEvents();
 renderCadastroStatus();
 render();
 // Planilha importada antes nesta aba (aqui ou no Report Backlog) é carregada de volta.
-const sharedFile = loadSharedFile();
-if (sharedFile) loadFile(sharedFile);
+loadSharedFile().then((sharedFile) => {
+  if (sharedFile && !state.workbook) loadFile(sharedFile);
+});
