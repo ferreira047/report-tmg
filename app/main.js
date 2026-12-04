@@ -39,6 +39,12 @@ const STATUS_LABELS = {
 // nas duas, sem as abertas pela regra abaixo na coluna DJ ("Regra usuário criador").
 const COLUMN_CREATOR_RULE = "DJ";
 const BACKLOG_EXCLUDED_CREATOR_RULE = "DSOC MONITORACAO PREDITIVA";
+// Página B2B (b2b.html): chamados da fila cujo Grupo criador (coluna DJ) contém um destes termos.
+const B2B_CREATOR_TERMS = ["ISOC", "SERVICOS FIXO", "PREMIUM CLASS"];
+function isB2BCreator(value) {
+  const text = normalizeText(value);
+  return B2B_CREATOR_TERMS.some((term) => text.includes(normalizeText(term)));
+}
 const BACKLOG_SCHEDULED_STATUSES = ["Iniciado", "Iniciada", "Não iniciado"];
 // Entrantes: mesmas regras do backlog, mas com as agendadas em qualquer estado (coluna E),
 // e só as TSKs com a Criação do NTT (coluna AS, "dd/mm/aaaa hh:mm:ss") na data de hoje.
@@ -60,7 +66,9 @@ const results = document.getElementById("results");
 const clearButton = document.getElementById("clear-button");
 // O mesmo script atende backlog.html e fila.html (Report de fila: só o quadro de aging, com
 // Falhas e a lista de TSKs). Cada página tem só os seus quadros; os listeners usam ?. para isso.
-const IS_FILA_PAGE = document.body?.dataset.page === "fila";
+// b2b.html é o mesmo Report de fila, só com os chamados B2B (Grupo criador da coluna DJ).
+const IS_B2B_PAGE = document.body?.dataset.page === "b2b";
+const IS_FILA_PAGE = document.body?.dataset.page === "fila" || IS_B2B_PAGE;
 const HAS_AGING = Boolean(document.getElementById("aging-section"));
 // Estado de cada campo de upload (ONLINE e NÃO AGENDADAS).
 const slots = Object.fromEntries(Object.keys(SOURCES).map((key) => [key, {
@@ -480,7 +488,8 @@ function analyzeSelectedSheet() {
         createdAt: String(row[nttCreatedIndex] ?? "").trim(),
         site: String(row[neIdIndex] ?? "").trim() || String(row[endIdIndex] ?? "").trim(),
         neType: neTypeIndex >= 0 ? String(row[neTypeIndex] ?? "").trim() : "",
-        failureType: failureTypeIndex >= 0 ? failureTypeName(row[failureTypeIndex]) : ""
+        failureType: failureTypeIndex >= 0 ? failureTypeName(row[failureTypeIndex]) : "",
+        creatorGroup: String(row[creatorRuleIndex] ?? "").trim()
       });
     }
     entrantsBySource[slot.key] = countTickets(sourceRows.filter((row) => isCreatedToday(row[nttCreatedIndex])));
@@ -1533,7 +1542,7 @@ function renderBacklogAgingImage(analysis) {
   context.textAlign = "left";
   context.fillStyle = colors.ink;
   context.font = `600 17px ${font}`;
-  context.fillText(`Aging das TSKs em backlog · ${view}`, 22, 36);
+  context.fillText(`${IS_B2B_PAGE ? "Aging dos chamados B2B" : "Aging das TSKs em backlog"} · ${view}`, 22, 36);
   context.fillStyle = colors.muted;
   context.font = `12px ${font}`;
   context.fillText(`${now.toLocaleDateString("pt-BR")} ${now.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} · ${filters.join(" · ")}`, 22, 58);
@@ -1598,7 +1607,7 @@ async function copyBacklogAgingImage() {
     showFeedback("Report do aging copiado como imagem.", "ok");
   } catch {
     try {
-      downloadBlob(await imagePromise, "aging-backlog.png");
+      downloadBlob(await imagePromise, IS_B2B_PAGE ? "aging-b2b.png" : "aging-backlog.png");
       showFeedback("O navegador não permite copiar a imagem; o report do aging foi baixado como PNG.", "ok");
     } catch {
       showFeedback("Não foi possível gerar a imagem do report do aging.");
@@ -1609,6 +1618,7 @@ async function copyBacklogAgingImage() {
 // Grupo e prioridades da tela (antes do "Sem 2G").
 function agingScopeTickets(analysis) {
   return analysis.backlogTickets
+    .filter((ticket) => !IS_B2B_PAGE || isB2BCreator(ticket.creatorGroup))
     .filter((ticket) => currentAgingGroup === "all" || ticket.group === currentAgingGroup)
     .filter((ticket) => !currentAgingPriorities.size || currentAgingPriorities.has(agingPriorityOf(ticket)));
 }
@@ -1891,7 +1901,7 @@ async function copyAgingFailuresImage() {
     showFeedback("Parcial de falhas copiado como imagem.", "ok");
   } catch {
     try {
-      downloadBlob(await imagePromise, "falhas-backlog.png");
+      downloadBlob(await imagePromise, IS_B2B_PAGE ? "falhas-b2b.png" : "falhas-backlog.png");
       showFeedback("O navegador não permite copiar a imagem; o quadro de falhas foi baixado como PNG.", "ok");
     } catch {
       showFeedback("Não foi possível gerar a imagem do quadro de falhas.");
@@ -1973,7 +1983,7 @@ function agingFailureSheet(tickets) {
 // Aba com a lista de TSKs do aging (uma linha por TSK).
 function agingTicketsSheet(tickets) {
   const sheet = XLSX.utils.aoa_to_sheet([
-    ["TSK", "NE ID", "ANF", "Planilha", "Grupo", "Bucket", "CM", "Tipo da falha", "Status", "Prioridade", "Criação do NTT", "Parada há", "Dias", "Aging"],
+    ["TSK", "NE ID", "ANF", "Planilha", "Grupo", "Bucket", "CM", "Tipo da falha", "Status", "Prioridade", "Criação do NTT", "Parada há", "Dias", "Aging", "Grupo criador"],
     ...tickets.map((ticket) => [
       ticket.tsk,
       ticket.site,
@@ -1988,11 +1998,12 @@ function agingTicketsSheet(tickets) {
       ticket.createdAt,
       ticket.days === null ? "" : formatStaleTime(ticket.days),
       ticket.days === null ? "" : Math.round(ticket.days * 10) / 10,
-      ticket.aging || "Sem data"
+      ticket.aging || "Sem data",
+      ticket.creatorGroup || ""
     ])
   ]);
-  sheet["!cols"] = [16, 18, 8, 14, 14, 40, 24, 26, 14, 10, 20, 12, 8, 16].map((wch) => ({ wch }));
-  sheet["!autofilter"] = { ref: `A1:N${tickets.length + 1}` };
+  sheet["!cols"] = [16, 18, 8, 14, 14, 40, 24, 26, 14, 10, 20, 12, 8, 16, 34].map((wch) => ({ wch }));
+  sheet["!autofilter"] = { ref: `A1:O${tickets.length + 1}` };
   return sheet;
 }
 
@@ -2023,7 +2034,7 @@ function exportBacklogAging() {
   XLSX.utils.book_append_sheet(workbook, pivotSheet, "Aging por ANF");
   XLSX.utils.book_append_sheet(workbook, agingFailureSheet(stale), "Falhas");
   XLSX.utils.book_append_sheet(workbook, agingTicketsSheet(stale), agingStaleOnly ? "Mais de 1 dia" : "Backlog");
-  XLSX.writeFile(workbook, `aging-backlog-${agingExportSuffix()}.xlsx`);
+  XLSX.writeFile(workbook, `aging-${IS_B2B_PAGE ? "b2b" : "backlog"}-${agingExportSuffix()}.xlsx`);
   showFeedback(`Aging exportado: ${stale.length.toLocaleString("pt-BR")} TSKs ${agingStaleOnly ? "paradas há mais de 1 dia" : "em backlog"}.`, "ok");
 }
 
@@ -2040,7 +2051,7 @@ function exportAgingFailures() {
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, agingFailureSheet(tickets), "Falhas");
   XLSX.utils.book_append_sheet(workbook, agingTicketsSheet(tickets), "TSKs");
-  XLSX.writeFile(workbook, `falhas-backlog-${agingExportSuffix()}.xlsx`);
+  XLSX.writeFile(workbook, `falhas-${IS_B2B_PAGE ? "b2b" : "backlog"}-${agingExportSuffix()}.xlsx`);
   showFeedback(`Falhas exportadas: ${tickets.length.toLocaleString("pt-BR")} TSKs ${agingStaleOnly ? "paradas há mais de 1 dia" : "em backlog"}.`, "ok");
 }
 
