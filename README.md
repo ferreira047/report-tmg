@@ -30,7 +30,7 @@ O botão **Report Backlog** (abaixo de "Processamento local no navegador") abre 
 
 ## B2B (`b2b.html`)
 
-A página **B2B** (botão "B2B" no menu, abaixo de Report de fila) é o mesmo Report de fila, só com os chamados B2B em fila: aqueles cujo Grupo criador (coluna DJ) contém **ISOC**, **SERVICOS FIXO** ou **PREMIUM CLASS** (sem diferenciar acento e caixa). Tem o mesmo aging por ANF, Falhas, lista, filtros, exportações (`aging-b2b-....xlsx`, `falhas-b2b-....xlsx`) e cópia como imagem. As planilhas exportadas (aqui e no Report de fila) trazem também a coluna "Grupo criador".
+A página **B2B** (botão "B2B" no menu, abaixo de Report de fila) é o mesmo Report de fila, só com os chamados B2B em fila: aqueles com o Grupo criador (coluna DJ) **ISOC SERVICOS FIXO PREMIUM CLASS** (nome exato, sem diferenciar acento e caixa; os outros grupos ISOC, como Monitoração Acesso, não entram). Tem o mesmo aging por ANF, Falhas, lista, filtros, exportações (`aging-b2b-....xlsx`, `falhas-b2b-....xlsx`) e cópia como imagem. As planilhas exportadas (aqui e no Report de fila) trazem também a coluna "Grupo criador".
 
 ## Report de fila (`fila.html`)
 

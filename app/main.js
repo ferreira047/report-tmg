@@ -39,11 +39,11 @@ const STATUS_LABELS = {
 // nas duas, sem as abertas pela regra abaixo na coluna DJ ("Regra usuário criador").
 const COLUMN_CREATOR_RULE = "DJ";
 const BACKLOG_EXCLUDED_CREATOR_RULE = "DSOC MONITORACAO PREDITIVA";
-// Página B2B (b2b.html): chamados da fila cujo Grupo criador (coluna DJ) contém um destes termos.
-const B2B_CREATOR_TERMS = ["ISOC", "SERVICOS FIXO", "PREMIUM CLASS"];
+// Página B2B (b2b.html): chamados da fila com o Grupo criador (coluna DJ) igual a um destes
+// (sem diferenciar acento e caixa). Outros grupos ISOC (Monitoração, Suporte...) não são B2B.
+const B2B_CREATOR_GROUPS = ["ISOC SERVICOS FIXO PREMIUM CLASS"];
 function isB2BCreator(value) {
-  const text = normalizeText(value);
-  return B2B_CREATOR_TERMS.some((term) => text.includes(normalizeText(term)));
+  return B2B_CREATOR_GROUPS.some((group) => normalizeText(value) === normalizeText(group));
 }
 const BACKLOG_SCHEDULED_STATUSES = ["Iniciado", "Iniciada", "Não iniciado"];
 // Entrantes: mesmas regras do backlog, mas com as agendadas em qualquer estado (coluna E),
